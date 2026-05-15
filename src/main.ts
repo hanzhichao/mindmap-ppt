@@ -41,7 +41,7 @@ export default class MindmapPPTPlugin extends Plugin {
 		await leaf.setViewState({
 			type: MINDMAP_VIEW_TYPE,
 			active: true,
-			state: { markdown: content, title },
+			state: { markdown: content, title, sourcePath: activeView.file?.path ?? '' },
 		});
 		await this.app.workspace.revealLeaf(leaf);
 	}

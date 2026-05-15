@@ -1,4 +1,4 @@
-import { ItemView, ViewStateResult, WorkspaceLeaf } from 'obsidian';
+import { ItemView, MarkdownRenderer, ViewStateResult, WorkspaceLeaf } from 'obsidian';
 import type MindmapPPTPlugin from './main';
 
 export const MINDMAP_VIEW_TYPE = 'mindmap-ppt-view';
@@ -6,6 +6,7 @@ export const MINDMAP_VIEW_TYPE = 'mindmap-ppt-view';
 interface MindmapNode {
 	id: string;
 	label: string;
+	content: string;
 	children: MindmapNode[];
 	parent: MindmapNode | null;
 	depth: number;
@@ -90,6 +91,7 @@ export class MindmapView extends ItemView {
 	private plugin: MindmapPPTPlugin;
 	private markdown = '';
 	private noteTitle = 'Mindmap PPT';
+	private sourcePath = '';
 
 	// Render state
 	private activeIndex = 0;
@@ -127,6 +129,7 @@ export class MindmapView extends ItemView {
 	private nextNodeTitleEl!: HTMLElement;
 	private imageViewerOverlay!: HTMLElement;
 	private imageViewerImg!: HTMLImageElement;
+	private slideContentEl!: HTMLElement;
 
 	// Bound handlers for cleanup
 	private readonly boundKeydown: (e: KeyboardEvent) => void;
@@ -152,6 +155,7 @@ export class MindmapView extends ItemView {
 		const s = state as Record<string, unknown>;
 		if (typeof s.markdown === 'string') this.markdown = s.markdown;
 		if (typeof s.title === 'string') this.noteTitle = s.title;
+		if (typeof s.sourcePath === 'string') this.sourcePath = s.sourcePath;
 		if (this.mindmapEl) {
 			this.resetAndRender();
 		}
@@ -296,6 +300,8 @@ export class MindmapView extends ItemView {
 		});
 
 		this.buildImageViewer(content);
+
+		this.slideContentEl = frame.createEl('div', { cls: 'mm-slide-content is-empty' });
 	}
 
 	private buildImageViewer(container: HTMLElement): void {
@@ -520,10 +526,14 @@ export class MindmapView extends ItemView {
 		let nextId = 0;
 		const stack: Array<{ node: MindmapNode; level: number }> = [];
 		let parsedRoot: MindmapNode | null = null;
+		let currentNode: MindmapNode | null = null;
+		const contentLines: string[] = [];
+		let inCodeBlock = false;
 
 		const makeNode = (label: string, depth: number): MindmapNode => ({
 			id: `node-${nextId++}`,
 			label,
+			content: '',
 			children: [],
 			parent: null,
 			depth,
@@ -531,27 +541,50 @@ export class MindmapView extends ItemView {
 			preorderIndex: 0,
 		});
 
-		// Count top-level (#) headings to decide whether to inject a virtual root
+		const flushContent = (): void => {
+			if (currentNode) {
+				currentNode.content = contentLines.join('\n').trim();
+			}
+			contentLines.length = 0;
+		};
+
 		const h1Count = lines.filter((l) => /^#\s/.test(l)).length;
 		if (h1Count !== 1) {
-			// Multiple or zero # headings: use noteTitle as virtual root at depth 0
 			parsedRoot = makeNode(this.noteTitle, 0);
 			stack.push({ node: parsedRoot, level: 0 });
+			currentNode = parsedRoot;
 		}
 
 		for (const line of lines) {
+			// Toggle code-fence state — lines inside fences are never headings
+			if (/^```/.test(line.trim())) {
+				inCodeBlock = !inCodeBlock;
+				contentLines.push(line);
+				continue;
+			}
+
+			if (inCodeBlock) {
+				contentLines.push(line);
+				continue;
+			}
+
 			const m = line.match(/^(#{1,6})\s+(.+)$/);
-			if (!m) continue;
+			if (!m) {
+				contentLines.push(line);
+				continue;
+			}
 
-			const level = m[1]!.length; // 1–6
+			// New heading: flush accumulated content to the previous node
+			flushContent();
 
-			// Pop stack until we find an ancestor with smaller level
+			const level = m[1]!.length;
 			while (stack.length > 0 && stack[stack.length - 1]!.level >= level) {
 				stack.pop();
 			}
 
 			const depth = stack.length;
 			const node = makeNode(m[2]!.trim(), depth);
+			currentNode = node;
 
 			if (stack.length === 0) {
 				parsedRoot = node;
@@ -564,6 +597,7 @@ export class MindmapView extends ItemView {
 			stack.push({ node, level });
 		}
 
+		flushContent();
 		return parsedRoot;
 	}
 
@@ -600,6 +634,7 @@ export class MindmapView extends ItemView {
 			const node: MindmapNode = {
 				id: `node-${nextId++}`,
 				label: itemMatch[2]!.trim(),
+				content: '',
 				children: [],
 				parent: null,
 				depth,
@@ -662,6 +697,7 @@ export class MindmapView extends ItemView {
 		this.syncNodes(model.nodes, activeNode);
 		this.positionMapLayer(viewport, model);
 		this.updateControls();
+		void this.renderSlideContent(activeNode);
 	}
 
 	private measureAllNodes(
@@ -1231,5 +1267,21 @@ export class MindmapView extends ItemView {
 			subtitle,
 			title: hasSubtitle ? titleLines.join('\n') : subtitle,
 		};
+	}
+
+	private async renderSlideContent(node: MindmapNode | null): Promise<void> {
+		this.slideContentEl.empty();
+		if (!node?.content) {
+			this.slideContentEl.classList.add('is-empty');
+			return;
+		}
+		this.slideContentEl.classList.remove('is-empty');
+		await MarkdownRenderer.render(
+			this.app,
+			node.content,
+			this.slideContentEl,
+			this.sourcePath,
+			this,
+		);
 	}
 }

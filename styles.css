@@ -31,6 +31,14 @@
   margin: 0;
 }
 
+.mindmap-ppt-container .presentation-frame {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
 .mindmap-ppt-container .eyebrow {
   margin: 0 0 5px;
   color: #6b745d;
@@ -510,7 +518,8 @@
   z-index: 1;
   overflow: hidden;
   width: 100%;
-  height: 100%;
+  flex: 1 1 0%;
+  min-height: 0;
   overscroll-behavior: contain;
   touch-action: none;
 }
@@ -931,4 +940,89 @@
   .mindmap-ppt-container #mm-mindmap::after {
     animation: none;
   }
+}
+
+/* ---- Slide content panel ---- */
+
+.mindmap-ppt-container .mm-slide-content {
+  flex: 0 0 auto;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 1.5rem 2.5rem;
+  background: var(--background-primary, #f8f8fc);
+  border-top: 1px solid var(--background-modifier-border, rgba(0, 0, 0, 0.08));
+  font-size: var(--font-text-size, 15px);
+  line-height: 1.6;
+  color: var(--text-normal, #1a1a1a);
+  z-index: 5;
+  position: relative;
+}
+
+.mindmap-ppt-container .mm-slide-content.is-empty {
+  display: none;
+}
+
+.mindmap-ppt-container .mm-slide-content > *:first-child {
+  margin-top: 0;
+}
+
+.mindmap-ppt-container .mm-slide-content > *:last-child {
+  margin-bottom: 0;
+}
+
+.mindmap-ppt-container .mm-slide-content pre {
+  background: var(--code-background, #f3f4f6);
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  font-size: 0.88em;
+}
+
+.mindmap-ppt-container .mm-slide-content code {
+  background: var(--code-background, rgba(0, 0, 0, 0.06));
+  border-radius: 3px;
+  padding: 0.1em 0.35em;
+  font-size: 0.88em;
+}
+
+.mindmap-ppt-container .mm-slide-content pre code {
+  background: none;
+  padding: 0;
+}
+
+.mindmap-ppt-container .mm-slide-content img {
+  max-width: 100%;
+  border-radius: 6px;
+  display: block;
+  margin: 0.75rem auto;
+}
+
+.mindmap-ppt-container .mm-slide-content blockquote {
+  border-left: 3px solid var(--interactive-accent, #5c6bc0);
+  margin: 0.75rem 0;
+  padding: 0.25rem 0 0.25rem 1rem;
+  color: var(--text-muted, #555);
+}
+
+.mindmap-ppt-container .mm-slide-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75rem 0;
+}
+
+.mindmap-ppt-container .mm-slide-content th,
+.mindmap-ppt-container .mm-slide-content td {
+  border: 1px solid var(--background-modifier-border, #ddd);
+  padding: 0.4rem 0.75rem;
+  text-align: left;
+}
+
+.mindmap-ppt-container .mm-slide-content th {
+  background: var(--background-secondary, #f0f0f4);
+  font-weight: 600;
+}
+
+.mindmap-ppt-container .mm-slide-content .mermaid {
+  text-align: center;
+  margin: 0.75rem auto;
 }
