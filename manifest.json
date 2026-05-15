@@ -1,0 +1,10 @@
+{
+	"id": "mindmap-ppt",
+	"name": "Mindmap PPT",
+	"version": "1.0.0",
+	"minAppVersion": "0.15.0",
+	"description": "Convert your markdown outline into an animated mindmap PPT presentation.",
+	"author": "hzc",
+	"authorUrl": "https://github.com/hanzhichao",
+	"isDesktopOnly": false
+}
