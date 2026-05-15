@@ -499,58 +499,124 @@ export class MindmapView extends ItemView {
 	// ---- Tree parsing ----
 
 	private parseMarkdownTree(markdown: string): MindmapNode | null {
+		const rawLines = markdown.split('\n');
+
+		// Strip YAML frontmatter
+		let startLine = 0;
+		if (rawLines[0]?.trim() === '---') {
+			const fmEnd = rawLines.findIndex((l, i) => i > 0 && l.trim() === '---');
+			if (fmEnd > 0) startLine = fmEnd + 1;
+		}
+		const lines = rawLines.slice(startLine);
+
+		const hasHeadings = lines.some((l) => /^#{1,6}\s/.test(l));
+		if (hasHeadings) {
+			return this.parseHeadingTree(lines);
+		}
+		return this.parseListTree(lines.filter((l) => l.trim()));
+	}
+
+	private parseHeadingTree(lines: string[]): MindmapNode | null {
+		let nextId = 0;
+		const stack: Array<{ node: MindmapNode; level: number }> = [];
+		let parsedRoot: MindmapNode | null = null;
+
+		const makeNode = (label: string, depth: number): MindmapNode => ({
+			id: `node-${nextId++}`,
+			label,
+			children: [],
+			parent: null,
+			depth,
+			image: '',
+			preorderIndex: 0,
+		});
+
+		// Count top-level (#) headings to decide whether to inject a virtual root
+		const h1Count = lines.filter((l) => /^#\s/.test(l)).length;
+		if (h1Count !== 1) {
+			// Multiple or zero # headings: use noteTitle as virtual root at depth 0
+			parsedRoot = makeNode(this.noteTitle, 0);
+			stack.push({ node: parsedRoot, level: 0 });
+		}
+
+		for (const line of lines) {
+			const m = line.match(/^(#{1,6})\s+(.+)$/);
+			if (!m) continue;
+
+			const level = m[1]!.length; // 1–6
+
+			// Pop stack until we find an ancestor with smaller level
+			while (stack.length > 0 && stack[stack.length - 1]!.level >= level) {
+				stack.pop();
+			}
+
+			const depth = stack.length;
+			const node = makeNode(m[2]!.trim(), depth);
+
+			if (stack.length === 0) {
+				parsedRoot = node;
+			} else {
+				const parent = stack[stack.length - 1]!.node;
+				node.parent = parent;
+				parent.children.push(node);
+			}
+
+			stack.push({ node, level });
+		}
+
+		return parsedRoot;
+	}
+
+	private parseListTree(lines: string[]): MindmapNode | null {
 		const stack: Array<{ node: MindmapNode; indent: number }> = [];
 		let nextId = 0;
 		let parsedRoot: MindmapNode | null = null;
 
-		markdown
-			.split('\n')
-			.filter((line) => line.trim())
-			.forEach((line) => {
-				const itemMatch = line.match(/^(\s*)-\s+(.+)$/);
-				if (!itemMatch) {
-					const continuationMatch = line.match(/^(\s+)(\S.*)$/);
-					if (continuationMatch && stack.length > 0) {
-						const indent = continuationMatch[1]!.replace(/\t/g, '    ').length;
-						const continuationParent = this.findContinuationParent(stack, indent);
-						const continuationText = continuationMatch[2]!.trim();
-						if (continuationParent) {
-							if (continuationText.startsWith('@image ')) {
-								continuationParent.image = continuationText.slice('@image '.length).trim();
-								return;
-							}
-							continuationParent.label = `${continuationParent.label}\n${continuationText}`;
+		lines.forEach((line) => {
+			const itemMatch = line.match(/^(\s*)-\s+(.+)$/);
+			if (!itemMatch) {
+				const continuationMatch = line.match(/^(\s+)(\S.*)$/);
+				if (continuationMatch && stack.length > 0) {
+					const indent = continuationMatch[1]!.replace(/\t/g, '    ').length;
+					const continuationParent = this.findContinuationParent(stack, indent);
+					const continuationText = continuationMatch[2]!.trim();
+					if (continuationParent) {
+						if (continuationText.startsWith('@image ')) {
+							continuationParent.image = continuationText.slice('@image '.length).trim();
+							return;
 						}
+						continuationParent.label = `${continuationParent.label}\n${continuationText}`;
 					}
-					return;
 				}
+				return;
+			}
 
-				const indent = itemMatch[1]!.replace(/\t/g, '    ').length;
-				while (stack.length > 0 && stack[stack.length - 1]!.indent >= indent) {
-					stack.pop();
-				}
+			const indent = itemMatch[1]!.replace(/\t/g, '    ').length;
+			while (stack.length > 0 && stack[stack.length - 1]!.indent >= indent) {
+				stack.pop();
+			}
 
-				const depth = stack.length;
-				const node: MindmapNode = {
-					id: `node-${nextId++}`,
-					label: itemMatch[2]!.trim(),
-					children: [],
-					parent: null,
-					depth,
-					image: '',
-					preorderIndex: 0,
-				};
+			const depth = stack.length;
+			const node: MindmapNode = {
+				id: `node-${nextId++}`,
+				label: itemMatch[2]!.trim(),
+				children: [],
+				parent: null,
+				depth,
+				image: '',
+				preorderIndex: 0,
+			};
 
-				if (depth === 0) {
-					parsedRoot = node;
-				} else {
-					const parent = stack[depth - 1]!.node;
-					node.parent = parent;
-					parent.children.push(node);
-				}
+			if (depth === 0) {
+				parsedRoot = node;
+			} else {
+				const parent = stack[depth - 1]!.node;
+				node.parent = parent;
+				parent.children.push(node);
+			}
 
-				stack.push({ node, indent });
-			});
+			stack.push({ node, indent });
+		});
 
 		return parsedRoot;
 	}
