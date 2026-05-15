@@ -129,7 +129,10 @@ export class MindmapView extends ItemView {
 	private nextNodeTitleEl!: HTMLElement;
 	private imageViewerOverlay!: HTMLElement;
 	private imageViewerImg!: HTMLImageElement;
-	private slideContentEl!: HTMLElement;
+	private slideCardEl!: HTMLElement;
+	private slideCardEyebrowEl!: HTMLElement;
+	private slideCardTitleEl!: HTMLElement;
+	private slideCardBodyEl!: HTMLElement;
 
 	// Bound handlers for cleanup
 	private readonly boundKeydown: (e: KeyboardEvent) => void;
@@ -300,8 +303,17 @@ export class MindmapView extends ItemView {
 		});
 
 		this.buildImageViewer(content);
+		this.buildSlideCard(frame);
+	}
 
-		this.slideContentEl = frame.createEl('div', { cls: 'mm-slide-content is-empty' });
+	private buildSlideCard(container: HTMLElement): void {
+		this.slideCardEl = container.createEl('div', { cls: 'mm-slide-card is-empty' });
+
+		const header = this.slideCardEl.createEl('div', { cls: 'mm-slide-header' });
+		this.slideCardEyebrowEl = header.createEl('p', { cls: 'mm-slide-eyebrow' });
+		this.slideCardTitleEl = header.createEl('h2', { cls: 'mm-slide-title' });
+
+		this.slideCardBodyEl = this.slideCardEl.createEl('div', { cls: 'mm-slide-body' });
 	}
 
 	private buildImageViewer(container: HTMLElement): void {
@@ -382,6 +394,7 @@ export class MindmapView extends ItemView {
 
 		if (!this.markdown.trim()) {
 			this.deckTitleEl.textContent = 'No content';
+			this.slideCardEl.classList.add('is-empty');
 			return;
 		}
 
@@ -697,7 +710,7 @@ export class MindmapView extends ItemView {
 		this.syncNodes(model.nodes, activeNode);
 		this.positionMapLayer(viewport, model);
 		this.updateControls();
-		void this.renderSlideContent(activeNode);
+		void this.renderSlideCard(activeNode);
 	}
 
 	private measureAllNodes(
@@ -1269,19 +1282,27 @@ export class MindmapView extends ItemView {
 		};
 	}
 
-	private async renderSlideContent(node: MindmapNode | null): Promise<void> {
-		this.slideContentEl.empty();
-		if (!node?.content) {
-			this.slideContentEl.classList.add('is-empty');
+	private async renderSlideCard(node: MindmapNode | null): Promise<void> {
+		if (!node) {
+			this.slideCardEl.classList.add('is-empty');
 			return;
 		}
-		this.slideContentEl.classList.remove('is-empty');
-		await MarkdownRenderer.render(
-			this.app,
-			node.content,
-			this.slideContentEl,
-			this.sourcePath,
-			this,
-		);
+		const label = this.splitLabel(node.label);
+		this.slideCardEyebrowEl.textContent = label.hasSubtitle ? label.subtitle : '';
+		this.slideCardEyebrowEl.classList.toggle('hidden', !label.hasSubtitle);
+		this.slideCardTitleEl.textContent = label.title;
+
+		this.slideCardBodyEl.empty();
+		if (node.content) {
+			await MarkdownRenderer.render(
+				this.app,
+				node.content,
+				this.slideCardBodyEl,
+				this.sourcePath,
+				this,
+			);
+		}
+		this.slideCardBodyEl.classList.toggle('is-empty', !node.content);
+		this.slideCardEl.classList.remove('is-empty');
 	}
 }
