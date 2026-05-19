@@ -107,6 +107,7 @@ export class MindmapView extends ItemView {
 	private wheelDeltaBuffer = 0;
 	private wheelNavigationTimer: number | null = null;
 	private swipeStart: { x: number; y: number; isVerticalSwipe: boolean } | null = null;
+	private slidePhase: 'expanded' | 'thumbnail' = 'expanded';
 
 	// DOM refs
 	private mindmapEl!: HTMLElement;
@@ -223,11 +224,11 @@ export class MindmapView extends ItemView {
 		this.controlsToggleEl = this.controlsEl.createEl('button', { cls: 'controls-toggle' });
 		this.controlsToggleEl.id = 'mm-controlsToggle';
 		this.controlsToggleEl.type = 'button';
-		this.controlsToggleEl.setAttribute('aria-expanded', 'true');
+		this.controlsToggleEl.setAttribute('aria-expanded', 'false');
 		this.controlsToggleEl.setAttribute('aria-controls', 'mm-controlsBody');
-		this.controlsToggleEl.setAttribute('aria-label', '收起控制面板');
-		this.controlsToggleEl.title = '收起控制面板';
-		this.controlsToggleEl.createEl('span', { text: '−' }).setAttribute('aria-hidden', 'true');
+		this.controlsToggleEl.setAttribute('aria-label', '展开控制面板');
+		this.controlsToggleEl.title = '展开控制面板';
+		this.controlsToggleEl.createEl('span', { text: '+' }).setAttribute('aria-hidden', 'true');
 
 		this.controlsBodyEl = this.controlsEl.createEl('div', { cls: 'control-main' });
 		this.controlsBodyEl.id = 'mm-controlsBody';
@@ -301,6 +302,11 @@ export class MindmapView extends ItemView {
 			cls: 'control-hint',
 			text: 'Navigate: ↑ ↓ • page up / page down • scroll or swipe',
 		});
+
+		// Start controls collapsed
+		this.controlsEl.classList.add('collapsed');
+		this.controlsBodyEl.inert = true;
+		this.controlsBodyEl.setAttribute('aria-hidden', 'true');
 
 		this.buildImageViewer(content);
 		this.buildSlideCard(frame);
@@ -386,6 +392,7 @@ export class MindmapView extends ItemView {
 
 	private resetAndRender(): void {
 		this.activeIndex = 0;
+		this.slidePhase = 'expanded';
 		this.renderedNodes.clear();
 		this.renderedLinks.clear();
 		this.cameraTargetIndex = null;
@@ -429,7 +436,7 @@ export class MindmapView extends ItemView {
 		const step = stepByKey[event.key];
 		if (step !== undefined) {
 			event.preventDefault();
-			this.setActiveIndex(this.activeIndex + step);
+			this.navigateSlide(step);
 		}
 	}
 
@@ -451,7 +458,7 @@ export class MindmapView extends ItemView {
 			return;
 		}
 
-		this.setActiveIndex(this.activeIndex + step);
+		this.navigateSlide(Math.sign(step));
 		this.wheelDeltaBuffer -= step * WHEEL_NAV.threshold;
 		this.scheduleWheelBufferReset();
 	}
@@ -506,7 +513,7 @@ export class MindmapView extends ItemView {
 			Math.abs(dy) > Math.abs(dx) * SWIPE_NAV.dominanceRatio;
 		if (isVerticalSwipe) {
 			event.preventDefault();
-			this.setActiveIndex(this.activeIndex + (dy < 0 ? 1 : -1));
+			this.navigateSlide(dy < 0 ? 1 : -1);
 		}
 		this.resetSwipeStart();
 	}
@@ -583,6 +590,10 @@ export class MindmapView extends ItemView {
 
 			const m = line.match(/^(#{1,6})\s+(.+)$/);
 			if (!m) {
+				// Skip horizontal rules (--- *** ___)
+				if (!inCodeBlock && /^(-{3,}|\*{3,}|_{3,})\s*$/.test(line.trim())) {
+					continue;
+				}
 				contentLines.push(line);
 				continue;
 			}
@@ -693,8 +704,64 @@ export class MindmapView extends ItemView {
 
 	// ---- Render pipeline ----
 
+	private navigateSlide(delta: number): void {
+		if (!this.treeRoot) return;
+		const total = this.preorder.length;
+
+		if (delta > 0) {
+			if (this.slidePhase === 'expanded') {
+				const cur = this.preorder[this.activeIndex];
+				if (cur?.content) {
+					// Has content: collapse to thumbnail first
+					this.slidePhase = 'thumbnail';
+				} else {
+					// No content: skip to next node thumbnail
+					const next = this.activeIndex + 1;
+					if (next <= total) {
+						this.activeIndex = next;
+						this.slidePhase = 'thumbnail';
+					}
+				}
+			} else {
+				// From thumbnail: advance to next node
+				const next = this.activeIndex + 1;
+				if (next <= total) {
+					this.activeIndex = next;
+					const nextNode = this.preorder[this.activeIndex];
+					this.slidePhase = nextNode?.content ? 'expanded' : 'thumbnail';
+				}
+			}
+		} else {
+			if (this.slidePhase === 'thumbnail') {
+				const cur = this.preorder[this.activeIndex];
+				if (cur?.content) {
+					// Go back to expanded of same node
+					this.slidePhase = 'expanded';
+				} else {
+					// Skip back: go to previous node expanded
+					const prev = this.activeIndex - 1;
+					if (prev >= 0) {
+						this.activeIndex = prev;
+					}
+					this.slidePhase = 'expanded';
+				}
+			} else {
+				// Go to previous node
+				const prev = this.activeIndex - 1;
+				if (prev >= 0) {
+					this.activeIndex = prev;
+				}
+				this.slidePhase = 'expanded';
+			}
+		}
+
+		this.cameraTargetIndex = null;
+		this.render();
+	}
+
 	private setActiveIndex(index: number): void {
 		this.activeIndex = Math.max(0, Math.min(index, this.preorder.length));
+		this.slidePhase = 'expanded';
 		this.cameraTargetIndex = null;
 		this.render();
 	}
@@ -1282,6 +1349,22 @@ export class MindmapView extends ItemView {
 		};
 	}
 
+	private extractFirstImage(content: string): string | null {
+		if (!content) return null;
+		// Obsidian wiki-link images: ![[file]] or ![[file|alt]]
+		const wikiMatch = content.match(/!\[\[([^\]|]+?)(?:\|[^\]]*)?]]/);
+		if (wikiMatch?.[1]) {
+			const file = this.app.metadataCache.getFirstLinkpathDest(
+				wikiMatch[1].trim(),
+				this.sourcePath,
+			);
+			if (file) return this.app.vault.getResourcePath(file);
+		}
+		// Standard markdown: ![alt](src)
+		const mdMatch = content.match(/!\[[^\]]*]\(([^)]+)\)/);
+		return mdMatch?.[1] ?? null;
+	}
+
 	private async renderSlideCard(node: MindmapNode | null): Promise<void> {
 		if (!node) {
 			this.slideCardEl.classList.add('is-empty');
@@ -1292,17 +1375,38 @@ export class MindmapView extends ItemView {
 		this.slideCardEyebrowEl.classList.toggle('hidden', !label.hasSubtitle);
 		this.slideCardTitleEl.textContent = label.title;
 
+		const isThumbnail = this.slidePhase === 'thumbnail';
+		this.slideCardEl.classList.toggle('is-thumbnail', isThumbnail);
+
 		this.slideCardBodyEl.empty();
-		if (node.content) {
-			await MarkdownRenderer.render(
-				this.app,
-				node.content,
-				this.slideCardBodyEl,
-				this.sourcePath,
-				this,
-			);
+
+		if (isThumbnail) {
+			// Thumbnail: show first image only
+			const src = this.extractFirstImage(node.content);
+			if (src) {
+				const img = this.slideCardBodyEl.createEl('img', { cls: 'mm-slide-thumb-img' });
+				img.src = src;
+				img.alt = label.title;
+				this.slideCardBodyEl.classList.remove('is-empty');
+			} else {
+				this.slideCardBodyEl.classList.add('is-empty');
+			}
+		} else {
+			// Expanded: full content
+			if (node.content) {
+				await MarkdownRenderer.render(
+					this.app,
+					node.content,
+					this.slideCardBodyEl,
+					this.sourcePath,
+					this,
+				);
+				this.slideCardBodyEl.classList.remove('is-empty');
+			} else {
+				this.slideCardBodyEl.classList.add('is-empty');
+			}
 		}
-		this.slideCardBodyEl.classList.toggle('is-empty', !node.content);
+
 		this.slideCardEl.classList.remove('is-empty');
 	}
 }
